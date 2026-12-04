@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	starkfelt "github.com/NethermindEth/juno/core/felt"
@@ -42,7 +43,13 @@ type BaseExchange struct {
 	Version           string
 	Id                string
 	Name              string
-	Options           map[string]any
+	// Options is the exchange-wide option dictionary. Concurrent writers (negotiation
+	// caches, request ids, order-book limits, ...) and readers on request paths must use
+	// the accessors in exchange_options.go: a bare map read racing a bare map write is a
+	// fatal "concurrent map read and map write", which -race reports as a data race.
+	optionsMu   sync.RWMutex
+	requestIdMu sync.Mutex
+	Options     map[string]any
 	// the market and currency tables are plain maps. A published map is never written in place:
 	// SetMarkets / SetCurrencies / the Add*Entry copies build a whole new map and assign the field
 	// (see exchange_markets_book.go). Values stay map[string]any rows / []any lists, as the TS
@@ -252,9 +259,11 @@ func (this *BaseExchange) InitParent(userConfig map[string]any, exchangeConfig m
 	// this = &Exchange{}
 	this.startOwners()
 	this.FetchHistoryCache = NewConcurrentListForRequests()
+	this.optionsMu.Lock()
 	if this.Options == nil {
 		this.Options = map[string]any{}
 	}
+	this.optionsMu.Unlock()
 	describeValues := this.Describe()
 	if userConfig == nil {
 		userConfig = map[string]any{}
@@ -350,9 +359,11 @@ func (this *BaseExchange) Init(userConfig map[string]any) {
 	if this.FetchHistoryCache == nil {
 		this.FetchHistoryCache = NewConcurrentListForRequests()
 	}
+	this.optionsMu.Lock()
 	if this.Options == nil {
 		this.Options = map[string]any{}
 	}
+	this.optionsMu.Unlock()
 	this.startOwners()
 
 	// to do
@@ -514,9 +525,7 @@ func (this *BaseExchange) LoadMarketsHelperAsync(params ...any) <-chan AsyncResu
 			if fetchedCurrencies := (<-this.DerivedExchange.FetchCurrenciesAsync(params)).Value; fetchedCurrencies != nil {
 				currencies = fetchedCurrencies
 			}
-			// this.cachedCurrenciesMutex.Lock()
-			this.Options["cachedCurrencies"] = currencies
-			// this.cachedCurrenciesMutex.Unlock()
+			this.SetOption("cachedCurrencies", currencies)
 		}
 
 		fetched := <-this.DerivedExchange.FetchMarketsAsync(params)
@@ -525,9 +534,7 @@ func (this *BaseExchange) LoadMarketsHelperAsync(params ...any) <-chan AsyncResu
 		}
 		markets := MarketInterfacesToList(fetched.Value)
 
-		// this.cachedCurrenciesMutex.Lock()
-		delete(this.Options, "cachedCurrencies")
-		// this.cachedCurrenciesMutex.Unlock()
+		this.DeleteOption("cachedCurrencies")
 
 		this.SetMarkets(markets, currencies) // returns this.Markets (panics when unset)
 		// prediction exchanges build an outcome lookup from the loaded markets via the
@@ -1680,7 +1687,9 @@ func (this *BaseExchange) EncodeDydxTxRaw(signDoc any, signature any) any {
 
 func (this *BaseExchange) ExtendExchangeOptions(options2 any) {
 	options := options2.(map[string]any)
+	this.optionsMu.Lock()
 	this.Options = this.Extend(this.Options, options)
+	this.optionsMu.Unlock()
 }
 
 // func (this *BaseExchange) Init(userConfig map[string]any) {
@@ -1856,7 +1865,7 @@ func (this *BaseExchange) Watch(args ...any) <-chan AsyncResult[any] {
 				future.Reject(err)
 				return
 			}
-			options := SafeValue(this.Options, "ws", make(map[string]any))
+			options := this.GetOptionDict("ws", map[string]any{})
 			cost := SafeValue(options, "cost", 1)
 			if message != nil {
 				if this.EnableRateLimit && client.Throttle != nil {
@@ -2015,7 +2024,7 @@ func (this *BaseExchange) Client(url any) *WSClient {
 func (this *BaseExchange) newWsClient(url any) *WSClient {
 	// TODO: what to do with errors
 	// TODO: add options to NewWSClient
-	wsOptions := SafeValue(this.Options, "ws", map[string]any{})
+	wsOptions := this.GetOptionDict("ws", map[string]any{})
 	// proxy agents
 	proxies := this.CheckWsProxySettings()
 	var httpProxy, httpsProxy, socksProxy string
@@ -2051,7 +2060,7 @@ func (this *BaseExchange) newWsClient(url any) *WSClient {
 				"Agent":             finalAgent,
 				"ValidateServerSsl": this.ValidateServerSsl,
 			},
-			"DecompressBinary": this.SafeBool(this.Options, "decompressBinary", true),
+			"DecompressBinary": this.GetOption("decompressBinary", true),
 		},
 		wsOptions,
 	)
@@ -2185,7 +2194,7 @@ func (this *BaseExchange) WatchMultiple(args ...any) <-chan AsyncResult[any] {
 				future.Reject(err)
 				return
 			}
-			options := SafeValue(this.Options, "ws", make(map[string]any))
+			options := this.GetOptionDict("ws", map[string]any{})
 			cost := SafeValue(options, "cost", 1)
 			if message != nil {
 				if this.EnableRateLimit && client.Throttle != nil {
@@ -2619,7 +2628,7 @@ func (this *BaseExchange) CalculateWsBackoffDelay(url string) int {
 	if this.wsBackoffState == nil {
 		this.wsBackoffState = map[string][]int64{}
 	}
-	wsOptions := SafeValue(this.Options, "ws", map[string]interface{}{})
+	wsOptions := this.GetOptionDict("ws", map[string]any{})
 	backoff := SafeValue(wsOptions, "backoff", map[string]interface{}{})
 	base := ParseInt(SafeInteger(backoff, "base", 1000))
 	factor := ParseInt(SafeInteger(backoff, "factor", 2))

@@ -206,7 +206,9 @@ func (this *BaseExchange) SetAccounts(accounts any) {
 
 func (this *BaseExchange) SetOptions(options any) {
 	options = derefScalar(options) // generated callers may pass typed pointers; a typed nil is an absent value
+	this.optionsMu.Lock()
 	this.Options = options.(map[string]any)
+	this.optionsMu.Unlock()
 }
 
 func (this *BaseExchange) SetWssProxy(wssProxy any) {
