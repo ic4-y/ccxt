@@ -69,7 +69,7 @@ func (this *BaseExchange) NextRequestId(key string) int64 {
 	}
 	next, seen := this.requestIds[key]
 	if !seen {
-		next = *this.SafeInteger(this.Options, key, 0)
+		next = ParseInt(this.GetOption(key, 0))
 	}
 	next++
 	this.requestIds[key] = next
@@ -79,7 +79,7 @@ func (this *BaseExchange) NextRequestId(key string) int64 {
 // nextNonce returns the next strictly-increasing nonce, seeded from Options["lastNonce"].
 func (this *BaseExchange) nextNonce(current int64) int64 {
 	if !this.lastNonceSet {
-		this.lastNonce = *this.SafeInteger(this.Options, "lastNonce", 0)
+		this.lastNonce = ParseInt(this.GetOption("lastNonce", 0))
 		this.lastNonceSet = true
 	}
 	result := this.lastNonce + 1

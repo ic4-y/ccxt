@@ -7253,6 +7253,62 @@ export class BaseExchange {
         return value;
     }
 
+    /**
+     * Returns an exchange option by key, or the default when the option is not set.
+     * @param {string} key the option name
+     * @param {any} [defaultValue] the value returned when the option is absent
+     * @returns {any} the option value or the default
+     */
+    getOption (key: string, defaultValue: any = undefined): any {
+        const value = this.options[key];
+        return (value === undefined) ? defaultValue : value;
+    }
+
+    /**
+     * Sets an exchange option by key.
+     * @param {string} key the option name
+     * @param {any} value the new value
+     */
+    setOption (key: string, value: any) {
+        if (this.options === undefined) {
+            this.options = {};
+        }
+        this.options[key] = value;
+    }
+
+    /**
+     * Deletes an exchange option by key.
+     * @param {string} key the option name
+     */
+    deleteOption (key: string) {
+        if (this.options !== undefined) {
+            delete this.options[key];
+        }
+    }
+
+    /**
+     * Returns a shallow copy of a dictionary-valued exchange option. The copy is
+     * owned by the caller: mutate it and hand it back with setOption.
+     * @param {string} key the option name
+     * @param {object} [defaultValue] the dictionary used when the option is absent
+     * @returns {object} a shallow copy of the option dictionary
+     */
+    getOptionDict (key: string, defaultValue?: Dict): Dict {
+        const value = this.getOption (key);
+        if (value === undefined) {
+            return (defaultValue === undefined) ? {} : this.extend ({}, defaultValue);
+        }
+        return this.extend ({}, value);
+    }
+
+    /**
+     * Returns a shallow copy of all exchange options.
+     * @returns {object} a shallow copy of the options dictionary
+     */
+    getOptionsSnapshot (): Dict {
+        return this.extend ({}, this.options);
+    }
+
     /* eslint-disable no-unused-vars */
     handleOptionAndParams <T>(params: object, methodName: string, optionName: string, defaultValue: T): [T, Dict];
     handleOptionAndParams (params: object, methodName: Str, optionName: string, defaultValue?: any): [any, Dict];
@@ -7260,6 +7316,9 @@ export class BaseExchange {
     handleOptionAndParams (params: object, methodName: Str, optionName: string, defaultValue: any = undefined): [any, Dict] {
         // This method can be used to obtain method specific properties, i.e: this.handleOptionAndParams (params, 'fetchPosition', 'marginMode', 'isolated')
         const defaultOptionName = 'default' + this.capitalize (optionName); // we also need to check the 'defaultXyzWhatever'
+        // one snapshot keeps the reads below consistent; the generated Go port calls
+        // GetOptionsSnapshot, so concurrent option writers cannot race these reads
+        const options = this.getOptionsSnapshot ();
         // check if params contain the key
         let value = this.safeValue2 (params, optionName, defaultOptionName);
         if (value !== undefined) {
@@ -7269,14 +7328,14 @@ export class BaseExchange {
             // handle routed methods like "watchTrades > watchTradesForSymbols" (or "watchTicker > watchTickers")
             const [ callerMethodName, paramsCallerMethodName ] = this.handleParamString (params, 'callerMethodName', methodName);
             // check if exchange has properties for this method
-            const exchangeWideMethodOptions = this.safeValue (this.options, callerMethodName);
+            const exchangeWideMethodOptions = this.safeValue (options, callerMethodName);
             if (exchangeWideMethodOptions !== undefined) {
                 // check if the option is defined inside this method's props
                 value = this.safeValue2 (exchangeWideMethodOptions, optionName, defaultOptionName);
             }
             if (value === undefined) {
                 // if it's still undefined, check if global exchange-wide option exists
-                value = this.safeValue2 (this.options, optionName, defaultOptionName);
+                value = this.safeValue2 (options, optionName, defaultOptionName);
             }
             // if it's still undefined, use the default value
             if (value === undefined) {

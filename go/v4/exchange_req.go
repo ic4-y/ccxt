@@ -110,18 +110,13 @@ func (this *BaseExchange) FetchAsync(url any, method any, headers any, body any)
 			panic("headers must be a map[string]any")
 		}
 
-		headersOptions, ok := this.Options["headers"]
-		if ok {
-			if headersOptions != nil {
-				for key, value := range headersOptions.(map[string]any) {
-					if _, exists := headersStrMap[key]; !exists {
-						headersStrMap[key] = fmt.Sprintf("%v", value)
-					}
+		headersOptions := this.GetOption("headers")
+		if headersOptions != nil {
+			for key, value := range headersOptions.(map[string]any) {
+				if _, exists := headersStrMap[key]; !exists {
+					headersStrMap[key] = fmt.Sprintf("%v", value)
 				}
-			} else {
-				panic("headersOptions should be a map[string]any")
 			}
-
 		}
 
 		// sign() may hand the body over as a *string (a typed nil when there is no body):

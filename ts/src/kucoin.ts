@@ -11852,10 +11852,10 @@ export default class kucoin extends Exchange {
         //                                ↑                 ↑
         //                                ↑                 ↑
         //
-        const versions = this.safeDict (this.options, 'versions', {});
+        const versions = this.getOptionDict ('versions', {});
         const apiVersions = this.safeDict (versions, apiName, {});
         const methodVersions = this.safeDict (apiVersions, method, {});
-        const defaultVersion = this.safeString (methodVersions, path, this.options['version']);
+        const defaultVersion = this.safeString (methodVersions, path, this.getOption ('version'));
         const version = this.safeString (params, 'version', defaultVersion);
         const paramsOmitted: Dict = this.omit (params, 'version');
         let endpoint = '/api/' + version + '/' + this.implodeParams (path, paramsOmitted);

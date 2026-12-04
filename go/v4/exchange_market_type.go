@@ -18,7 +18,8 @@ func (this *BaseExchange) HandleMarketTypeAndParams(methodName any, optionalArgs
 	if derefScalar(defaultValue) != nil {
 		return SafeStringPtr(defaultValue), params
 	}
-	methodOptions := this.SafeDict(this.Options, methodName)
+	options := this.GetOptionsSnapshot()
+	methodOptions := this.SafeDict(options, methodName)
 	if derefScalar(methodOptions) != nil {
 		if IsString(methodOptions) {
 			return SafeStringPtr(methodOptions), params
@@ -27,7 +28,7 @@ func (this *BaseExchange) HandleMarketTypeAndParams(methodName any, optionalArgs
 			return typeFromMethod, params
 		}
 	}
-	return this.SafeString2(this.Options, "defaultType", "type", "spot"), params
+	return this.SafeString2(options, "defaultType", "type", "spot"), params
 }
 
 // HandleSubTypeAndParams is ts/src/base/Exchange.ts handleSubTypeAndParams with its
