@@ -86,7 +86,7 @@ func (this *BaseExchange) GetHas() map[string]any {
 }
 
 func (this *BaseExchange) GetOptions() map[string]any {
-	return this.Options
+	return cloneStringAnyMap(this.GetOptionsSnapshot())
 }
 
 func (this *BaseExchange) GetHostname() string {
@@ -102,11 +102,11 @@ func (this *BaseExchange) GetApi() map[string]any {
 }
 
 func (this *BaseExchange) GetCurrencies() map[string]any {
-	return this.Currencies
+	return this.GetCurrenciesTable()
 }
 
 func (this *BaseExchange) GetMarkets() map[string]any {
-	return this.Markets
+	return this.GetMarketsTable()
 }
 
 func (this *BaseExchange) GetNetworkAliases() map[string]any {
@@ -142,7 +142,7 @@ func (this *BaseExchange) SetCurrencies(currencies any) {
 	if currencies == nil {
 		return
 	}
-	this.Currencies = this.Extend(currencies)
+	this.SetCurrenciesValue(this.Extend(currencies))
 }
 
 func (this *BaseExchange) SetPassword(password any) {
@@ -206,7 +206,10 @@ func (this *BaseExchange) SetAccounts(accounts any) {
 
 func (this *BaseExchange) SetOptions(options any) {
 	options = derefScalar(options) // generated callers may pass typed pointers; a typed nil is an absent value
-	this.Options = options.(map[string]any)
+	source, _ := options.(map[string]any)
+	this.optionsMu.Lock()
+	this.Options = cloneStringAnyMap(source)
+	this.optionsMu.Unlock()
 }
 
 func (this *BaseExchange) SetWssProxy(wssProxy any) {

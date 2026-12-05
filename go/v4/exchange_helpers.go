@@ -13,9 +13,16 @@ import (
 	"time"
 )
 
-// These helpers lock nothing: every map they touch is goroutine-local or owned by one
-// goroutine (the markets book owner or the ws dispatch loop), and no writer anywhere
-// takes a helper lock, so a read-side mutex was never a synchronization edge.
+// helperMapMu serializes map access that goes through the package-level helpers
+// (AddElementToObject, Remove, SafeValueN, GetValue, InOp, ObjectKeys,
+// ObjectValues). It restores the pre-#30988 addElementMu guarantee for
+// helper-mediated access and closes the Remove/ObjectKeys/ObjectValues map
+// cases, which were unlocked even at v4.5.92.
+//
+// It does not cover generated code that indexes a map directly; that is the
+// generator-level fix (build/go-options-ownership.ts). A generated direct write
+// can still race a helper read of the same map.
+var helperMapMu sync.RWMutex
 
 func UnWrapType(value any) any {
 	// converts from wrapped types to basic types
@@ -273,6 +280,8 @@ func ListTyped(v any) []any {
 }
 
 func getValue(collection any, key any) any {
+	helperMapMu.RLock()
+	defer helperMapMu.RUnlock()
 	collection = derefScalar(collection)
 	key = derefScalar(key)
 
@@ -953,6 +962,8 @@ func AppendToArray(slicePtr *any, element any) {
 
 // without reflection
 func AddElementToObject(arrayOrDict any, stringOrInt any, value any) {
+	helperMapMu.Lock()
+	defer helperMapMu.Unlock()
 	stringOrInt = derefScalar(stringOrInt)
 	isUndefined := value == nil
 	value = derefScalar(value)
@@ -1129,6 +1140,8 @@ func AddElementToObject(arrayOrDict any, stringOrInt any, value any) {
 }
 
 func InOp(dict any, key any) bool {
+	helperMapMu.RLock()
+	defer helperMapMu.RUnlock()
 	dict = derefScalar(dict)
 	key = derefScalar(key)
 
@@ -1644,6 +1657,8 @@ func Split(str any, sep any) []string {
 
 // ObjectKeys returns the keys of a map as a slice of strings
 func ObjectKeys(v any) []string {
+	helperMapMu.RLock()
+	defer helperMapMu.RUnlock()
 	v = derefScalar(v)
 
 	if v == nil {
@@ -1680,6 +1695,8 @@ func ObjectKeys(v any) []string {
 
 // ObjectValues returns the values of a map as a slice of any
 func ObjectValues(v any) []any {
+	helperMapMu.RLock()
+	defer helperMapMu.RUnlock()
 	v = derefScalar(v)
 	if v == nil {
 		return nil
@@ -2902,51 +2919,77 @@ func Remove(dict any, key any) {
 		v.(interface{ Remove(string) }).Remove(keyStr)
 		return
 	case map[string]*ArrayCache:
-		if _, exists := v[keyStr]; !exists {
+		helperMapMu.Lock()
+		cache, exists := v[keyStr]
+		if exists {
+			delete(v, keyStr)
+		}
+		helperMapMu.Unlock()
+		if !exists {
 			panic(fmt.Sprintf("key '%s' does not exist in the map", keyStr))
 		}
-		if cache := v[keyStr]; cache != nil {
+		if cache != nil {
 			cache.Remove(keyStr)
 		}
-		delete(v, keyStr)
 		return
 	case map[string]*ArrayCacheByTimestamp:
-		if _, exists := v[keyStr]; !exists {
+		helperMapMu.Lock()
+		cache, exists := v[keyStr]
+		if exists {
+			delete(v, keyStr)
+		}
+		helperMapMu.Unlock()
+		if !exists {
 			panic(fmt.Sprintf("key '%s' does not exist in the map", keyStr))
 		}
-		if cache := v[keyStr]; cache != nil {
+		if cache != nil {
 			cache.Remove(keyStr)
 		}
-		delete(v, keyStr)
 		return
 	case map[string]*ArrayCacheBySymbolById:
-		if _, exists := v[keyStr]; !exists {
+		helperMapMu.Lock()
+		cache, exists := v[keyStr]
+		if exists {
+			delete(v, keyStr)
+		}
+		helperMapMu.Unlock()
+		if !exists {
 			panic(fmt.Sprintf("key '%s' does not exist in the map", keyStr))
 		}
-		if cache := v[keyStr]; cache != nil {
+		if cache != nil {
 			cache.Remove(keyStr)
 		}
-		delete(v, keyStr)
 		return
 	case map[string]*ArrayCacheBySymbolBySide:
-		if _, exists := v[keyStr]; !exists {
+		helperMapMu.Lock()
+		cache, exists := v[keyStr]
+		if exists {
+			delete(v, keyStr)
+		}
+		helperMapMu.Unlock()
+		if !exists {
 			panic(fmt.Sprintf("key '%s' does not exist in the map", keyStr))
 		}
-		if cache := v[keyStr]; cache != nil {
+		if cache != nil {
 			cache.Remove(keyStr)
 		}
-		delete(v, keyStr)
 		return
 	case map[string]map[string]any:
 		// the ohlcv book is two-level; the javascript delete is a no-op on a missing key
+		helperMapMu.Lock()
 		delete(v, keyStr)
+		helperMapMu.Unlock()
 		return
 	case map[string]*Future:
+		helperMapMu.Lock()
 		delete(v, keyStr)
+		helperMapMu.Unlock()
 		return
 	case map[string]any:
 		// the javascript delete statement is a no-op on a missing key
+		helperMapMu.Lock()
 		delete(v, keyStr)
+		helperMapMu.Unlock()
 		return
 	default:
 		panic(fmt.Sprintf("exchange_helpers.Remove: provided value type is %T", v))

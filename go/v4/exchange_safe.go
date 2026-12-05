@@ -67,6 +67,10 @@ func getValueFromList(list any, keys []any, defVal any) any {
 }
 
 func SafeValueN(obj any, keys []any, defaultValue ...any) any {
+	// map reads share the package-level helper lock with AddElementToObject /
+	// Remove and the other map helpers; see helperMapMu in exchange_helpers.go.
+	helperMapMu.RLock()
+	defer helperMapMu.RUnlock()
 	var defVal any = nil
 	if len(defaultValue) > 0 {
 		defVal = derefScalar(defaultValue[0])
