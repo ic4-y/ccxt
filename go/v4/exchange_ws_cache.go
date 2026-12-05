@@ -51,9 +51,9 @@ func (this *BaseExchange) wsFrameHandler() func(client any, message any) {
 
 // WsDispatch is the ws client's onMessage callback: it runs the venue handler for the frame.
 func (this *BaseExchange) WsDispatch(client any, message any) {
-	if this.wsHandler == nil {
+	this.wsHandlerOnce.Do(func() {
 		this.wsHandler = this.wsFrameHandler()
-	}
+	})
 	this.wsHandler(client, message)
 }
 
@@ -79,6 +79,7 @@ func (this *BaseExchange) ApplyOrderBookSnapshot(stored any, snapshot any) bool 
 	return true
 }
 
+// wsClients returns the registry; callers must hold clientsMu.
 func (this *BaseExchange) wsClients() map[string]any {
 	if this.Clients == nil {
 		this.Clients = map[string]any{}
@@ -88,6 +89,8 @@ func (this *BaseExchange) wsClients() map[string]any {
 
 // wsClientGetOrCreate answers the client registered for url, building it when absent.
 func (this *BaseExchange) wsClientGetOrCreate(url string, create func() any) any {
+	this.clientsMu.Lock()
+	defer this.clientsMu.Unlock()
 	clients := this.wsClients()
 	if existing, ok := clients[url]; ok {
 		return existing
@@ -101,16 +104,22 @@ func (this *BaseExchange) wsClientGetOrCreate(url string, create func() any) any
 }
 
 func (this *BaseExchange) wsClientDelete(url string) {
+	this.clientsMu.Lock()
+	defer this.clientsMu.Unlock()
 	delete(this.Clients, url)
 }
 
 func (this *BaseExchange) wsClientDeleteIfErrored(url string) {
+	this.clientsMu.Lock()
+	defer this.clientsMu.Unlock()
 	if existing, ok := this.Clients[url]; ok && existing.(ClientInterface).GetError() != nil {
 		delete(this.Clients, url)
 	}
 }
 
 func (this *BaseExchange) wsClientDeleteIfSame(url string, client any) {
+	this.clientsMu.Lock()
+	defer this.clientsMu.Unlock()
 	if existing, ok := this.Clients[url]; ok && existing == client {
 		delete(this.Clients, url)
 	}
@@ -118,10 +127,23 @@ func (this *BaseExchange) wsClientDeleteIfSame(url string, client any) {
 
 // wsClientDrain empties the registry and returns the clients it held.
 func (this *BaseExchange) wsClientDrain() []*WSClient {
+	this.clientsMu.Lock()
+	defer this.clientsMu.Unlock()
 	clients := make([]*WSClient, 0, len(this.Clients))
 	for _, client := range this.Clients {
 		clients = append(clients, client.(*WSClient))
 	}
 	this.Clients = map[string]any{}
+	return clients
+}
+
+// wsClientList returns a snapshot of the registered clients.
+func (this *BaseExchange) wsClientList() []*WSClient {
+	this.clientsMu.Lock()
+	defer this.clientsMu.Unlock()
+	clients := make([]*WSClient, 0, len(this.Clients))
+	for _, client := range this.Clients {
+		clients = append(clients, client.(*WSClient))
+	}
 	return clients
 }
